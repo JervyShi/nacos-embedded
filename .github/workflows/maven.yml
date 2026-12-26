@@ -25,6 +25,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v2
+      # exported as JAVA_HOME_17_*, used by the tests to run nacos 3.x
+      - name: Set up JDK 17
+        uses: actions/setup-java@v1
+        with:
+          java-version: 17
       - name: Set up JDK 1.8
         uses: actions/setup-java@v1
         with:

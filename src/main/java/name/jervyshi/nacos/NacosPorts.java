@@ -25,13 +25,17 @@ public class NacosPorts {
 
     private int serverPort;
 
+    private int consolePort;
+
     /**
      * Instantiates a new Nacos ports.
      *
      * @param serverPort the server port
+     * @param consolePort the console port
      */
-    NacosPorts(int serverPort) {
+    NacosPorts(int serverPort, int consolePort) {
         this.serverPort = serverPort;
+        this.consolePort = consolePort;
     }
 
     /**
@@ -41,6 +45,15 @@ public class NacosPorts {
      */
     public int getServerPort() {
         return serverPort;
+    }
+
+    /**
+     * Getter method for property <tt>consolePort</tt>.
+     *
+     * @return property value of consolePort
+     */
+    public int getConsolePort() {
+        return consolePort;
     }
 
 }

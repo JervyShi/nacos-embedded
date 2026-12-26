@@ -43,11 +43,15 @@ public class NacosWaiter {
         this(host, port, DEFAULT_WAIT_TIME_IN_SECONDS);
     }
 
-    public NacosWaiter(String host, int port, int timeoutMillis) {
+    public NacosWaiter(String host, int port, int timeoutSeconds) {
+        this(host, port, timeoutSeconds, new NacosClient(host, port));
+    }
+
+    public NacosWaiter(String host, int port, int timeoutSeconds, NacosClient nacosClient) {
         this.host = host;
         this.port = port;
-        this.timeoutMillis = TimeUnit.SECONDS.toMillis(timeoutMillis);
-        this.nacosClient = new NacosClient(host, port);
+        this.timeoutMillis = TimeUnit.SECONDS.toMillis(timeoutSeconds);
+        this.nacosClient = nacosClient;
     }
 
     public void avoidUntilNacosServerStarted() {

@@ -72,6 +72,15 @@ public class NacosProcess implements AutoCloseable {
     }
 
     /**
+     * Gets console port. It is the same as the server port before nacos 3.x.
+     *
+     * @return the console port
+     */
+    public int getConsolePort() {
+        return nacosPorts.getConsolePort();
+    }
+
+    /**
      * Gets host.
      *
      * @return the host

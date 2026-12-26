@@ -6,7 +6,7 @@
 
     <groupId>name.jervyshi</groupId>
     <artifactId>nacos-embedded</artifactId>
-    <version>0.3.1</version>
+    <version>0.4.0</version>
 
     <name>${project.groupId}:${project.artifactId}</name>
     <url>https://github.com/JervyShi/nacos-embedded</url>
@@ -71,6 +71,12 @@
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
             <version>1.2.3</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.nacos</groupId>
+            <artifactId>nacos-client</artifactId>
+            <version>2.5.5</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -175,12 +181,17 @@
                         <include>**/*Test.java</include>
                     </includes>
                     <forkMode>once</forkMode>
+                    <systemPropertyVariables>
+                        <!-- nacos client writes to user home by default -->
+                        <JM.LOG.PATH>${project.build.directory}/nacos-client/logs</JM.LOG.PATH>
+                        <JM.SNAPSHOT.PATH>${project.build.directory}/nacos-client</JM.SNAPSHOT.PATH>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.2</version>
+                <version>0.8.12</version>
                 <executions>
                     <execution>
                         <id>default-prepare-agent</id>

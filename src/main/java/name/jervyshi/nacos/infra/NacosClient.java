@@ -33,7 +33,7 @@ public class NacosClient {
     /** logger */
     private static final Logger logger = LoggerFactory.getLogger(NacosClient.class);
 
-    private String              baseUrl;
+    private String[]            healthUrls;
 
     /**
      * Instantiates a new Nacos client.
@@ -42,7 +42,26 @@ public class NacosClient {
      * @param port the port
      */
     public NacosClient(String host, int port) {
-        this.baseUrl = String.format("http://%s:%d", host, port);
+        this(String.format("http://%s:%d/nacos/actuator/health", host, port));
+    }
+
+    private NacosClient(String... healthUrls) {
+        this.healthUrls = healthUrls;
+    }
+
+    /**
+     * Creates a client for nacos 3.x. The console is a separate web server which starts after the main server,
+     * and the actuator endpoint does not exist in 3.0.0, so the readiness of both servers is checked instead.
+     *
+     * @param host the host
+     * @param serverPort the server port
+     * @param consolePort the console port
+     * @return the nacos client
+     */
+    public static NacosClient forV3(String host, int serverPort, int consolePort) {
+        return new NacosClient(String.format("http://%s:%d/nacos/v3/admin/core/state/readiness",
+            host, serverPort), String.format("http://%s:%d/v3/console/health/readiness", host,
+            consolePort));
     }
 
     /**
@@ -51,8 +70,17 @@ public class NacosClient {
      * @return the boolean
      */
     public boolean isHealthy() {
+        for (String healthUrl : healthUrls) {
+            if (!isOk(healthUrl)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isOk(String healthUrl) {
         try {
-            URL url = new URL(baseUrl + "/nacos/actuator/health");
+            URL url = new URL(healthUrl);
             HttpURLConnection urlConnection = (HttpURLConnection) url.openConnection();
             urlConnection.setConnectTimeout(1000);
             urlConnection.setReadTimeout(1000);

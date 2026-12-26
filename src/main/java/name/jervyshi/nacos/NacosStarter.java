@@ -25,12 +25,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import name.jervyshi.nacos.exception.NacosEmbeddedException;
 import name.jervyshi.nacos.infra.NacosBinaryDownloader;
+import name.jervyshi.nacos.infra.NacosClient;
 import name.jervyshi.nacos.infra.NacosWaiter;
 import name.jervyshi.nacos.infra.OsResolver;
 import name.jervyshi.nacos.infra.ProcessOutputReader;
@@ -47,27 +50,36 @@ public class NacosStarter {
     /**
      * logger
      */
-    private static final Logger logger                        = LoggerFactory.getLogger(NacosStarter.class);
+    private static final Logger  logger                        = LoggerFactory.getLogger(NacosStarter.class);
 
-    private static final int    DEFAULT_START_TIMEOUT_SECONDS = 30;
+    private static final int     DEFAULT_START_TIMEOUT_SECONDS = 30;
 
-    private static final int    DESTROY_TIMEOUT_SECONDS       = 5;
+    /** nacos 3.x starts slower, and a crashed server is detected without waiting for the timeout */
+    private static final int     V3_START_TIMEOUT_SECONDS      = 120;
 
-    private String              nacosVersion;
+    private static final int     DESTROY_TIMEOUT_SECONDS       = 5;
 
-    private Path                downloadPath;
+    private static final Pattern MAJOR_VERSION                 = Pattern.compile("^(\\d+)\\.");
 
-    private Path                nacosHomePath;
+    private String               nacosVersion;
 
-    private AtomicBoolean       started;
+    private Path                 downloadPath;
 
-    private String              host;
+    private Path                 nacosHomePath;
 
-    private NacosPorts          nacosPorts;
+    private AtomicBoolean        started;
 
-    private String              nacosTokenSecretKey;
+    private String               host;
 
-    private int                 startTimeoutSeconds;
+    private NacosPorts           nacosPorts;
+
+    private String               nacosTokenSecretKey;
+
+    private Path                 javaHome;
+
+    private int                  startTimeoutSeconds;
+
+    private boolean              v3;
 
     /**
      * Instantiates a new Nacos starter.
@@ -75,17 +87,25 @@ public class NacosStarter {
      * @param nacosVersion the nacos version
      * @param downloadPath the download path
      */
-    NacosStarter(String nacosVersion, Path downloadPath, String host, NacosPorts nacosPorts, String nacosTokenSecretKey) {
-        this(nacosVersion, downloadPath, host, nacosPorts, nacosTokenSecretKey, DEFAULT_START_TIMEOUT_SECONDS);
+    NacosStarter(String nacosVersion, Path downloadPath, String host, NacosPorts nacosPorts,
+                 String nacosTokenSecretKey,
+                 Path javaHome) {
+        this(nacosVersion, downloadPath, host, nacosPorts, nacosTokenSecretKey, javaHome,
+            isV3(nacosVersion) ? V3_START_TIMEOUT_SECONDS : DEFAULT_START_TIMEOUT_SECONDS);
     }
 
     NacosStarter(String nacosVersion, Path downloadPath, String host, NacosPorts nacosPorts,
                  String nacosTokenSecretKey,
+                 Path javaHome,
                  int startTimeoutSeconds) {
         this.nacosVersion = nacosVersion;
         this.downloadPath = downloadPath;
         this.host = host;
-        this.nacosPorts = nacosPorts;
+        this.v3 = isV3(nacosVersion);
+        // the console is served on the server port before 3.x
+        this.nacosPorts = v3 ? nacosPorts : new NacosPorts(nacosPorts.getServerPort(),
+            nacosPorts.getServerPort());
+        this.javaHome = javaHome;
         this.nacosTokenSecretKey = nacosTokenSecretKey;
         this.startTimeoutSeconds = startTimeoutSeconds;
         this.started = new AtomicBoolean(false);
@@ -120,7 +140,9 @@ public class NacosStarter {
             outputReader = new ProcessOutputReader(process.getInputStream());
             outputReader.start();
 
-            new NacosWaiter(host, serverPort, startTimeoutSeconds)
+            NacosClient nacosClient = v3 ? NacosClient.forV3(host, serverPort,
+                nacosPorts.getConsolePort()) : new NacosClient(host, serverPort);
+            new NacosWaiter(host, serverPort, startTimeoutSeconds, nacosClient)
                 .avoidUntilNacosServerStarted(process);
             logger.info("Nacos server started");
             return new NacosProcess(host, nacosPorts, process);
@@ -137,7 +159,11 @@ public class NacosStarter {
         command.add("-Dnacos.standalone=true");
         command.add("-Dnacos.core.auth.plugin.nacos.token.secret.key=" + nacosTokenSecretKey);
         command.add("-Dnacos.home=" + nacosHomePath.toAbsolutePath().toString());
-        command.add("-Dserver.port=" + serverPort);
+        if (v3) {
+            addV3Options(command, serverPort);
+        } else {
+            command.add("-Dserver.port=" + serverPort);
+        }
         command.add("-jar");
         command.add(getAbsolutePath("target", "nacos-server.jar"));
         command
@@ -147,12 +173,40 @@ public class NacosStarter {
         return command;
     }
 
-    private String getJavaExecutable() {
-        String javaHome = System.getenv("JAVA_HOME");
-        if (javaHome == null || javaHome.isEmpty()) {
-            javaHome = System.getProperty("java.home");
+    private void addV3Options(List<String> command, int serverPort) {
+        for (String packageName : new String[] { "java.lang", "java.lang.reflect", "java.util" }) {
+            command.add("--add-opens=java.base/" + packageName + "=ALL-UNNAMED");
         }
-        return Paths.get(javaHome, "bin", isWindows() ? "java.exe" : "java").toAbsolutePath()
+        // server.port would be applied to both the main server and the console
+        command.add("-Dnacos.server.main.port=" + serverPort);
+        command.add("-Dnacos.console.port=" + nacosPorts.getConsolePort());
+        // the auth and the datasource plugins are not part of the server jar since 3.2
+        command.add("-Dloader.path=" + getAbsolutePath("plugins"));
+        command.add("-Dnacos.plugin.auth.nacos.token.secret.key=" + nacosTokenSecretKey);
+        // enabled by default in some versions, keep the server accessible without credentials as before
+        command.add("-Dnacos.core.auth.enabled=false");
+        command.add("-Dnacos.core.auth.admin.enabled=false");
+        command.add("-Dnacos.core.auth.console.enabled=false");
+    }
+
+    private static boolean isV3(String nacosVersion) {
+        Matcher matcher = MAJOR_VERSION.matcher(nacosVersion);
+        return matcher.find() && Integer.parseInt(matcher.group(1)) >= 3;
+    }
+
+    private String getJavaHome() {
+        if (javaHome != null) {
+            return javaHome.toString();
+        }
+        String defaultJavaHome = System.getenv("JAVA_HOME");
+        if (defaultJavaHome == null || defaultJavaHome.isEmpty()) {
+            defaultJavaHome = System.getProperty("java.home");
+        }
+        return defaultJavaHome;
+    }
+
+    private String getJavaExecutable() {
+        return Paths.get(getJavaHome(), "bin", isWindows() ? "java.exe" : "java").toAbsolutePath()
             .toString();
     }
 
@@ -185,6 +239,13 @@ public class NacosStarter {
         String output = outputReader == null ? "" : outputReader.getLastLines();
         if (output.isEmpty()) {
             return message;
+        }
+        // jdk8 rejects the module options, jdk9+ rejects the class files
+        if (output.contains("UnsupportedClassVersionError")
+            || output.contains("Unrecognized option: --add-opens")) {
+            message += String.format(", java in %s is too old for this nacos version, "
+                + "nacos 3.x requires jdk 17+, set it by withJavaHome",
+                getJavaHome());
         }
         return message + System.lineSeparator() + "Last output of nacos server:"
             + System.lineSeparator() + output;

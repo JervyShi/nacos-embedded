@@ -83,7 +83,7 @@ public class NacosStarterFailureTest {
         // a directory in place of the archive makes unzip fail without network
         Files.createDirectory(downloadPath.resolve("nacos-server-test.zip"));
         NacosStarter starter = new NacosStarter("test", downloadPath, "127.0.0.1",
-            NacosPortsBuilder.nacosPorts().build(), "key");
+            NacosPortsBuilder.nacosPorts().build(), "key", null);
 
         NacosEmbeddedException e = startAndExpectFailure(starter);
 
@@ -127,7 +127,7 @@ public class NacosStarterFailureTest {
                 }
             }
         }
-        return new NacosStarter("test", downloadPath, "127.0.0.1", ports, "key", timeoutSeconds);
+        return new NacosStarter("test", downloadPath, "127.0.0.1", ports, "key", null, timeoutSeconds);
     }
 
     /** Prints messages and exits. */
