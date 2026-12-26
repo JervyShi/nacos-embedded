@@ -14,7 +14,7 @@ Working on all operating systems: Mac(Intel & Apple silicon), Linux, Windows.
 <dependency>
     <groupId>name.jervyshi</groupId>
     <artifactId>nacos-embedded</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
     <scope>test</scope>
 </dependency>
 ```
