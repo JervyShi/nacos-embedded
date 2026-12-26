@@ -18,9 +18,9 @@ package name.jervyshi.nacos;
 
 import static org.slf4j.LoggerFactory.getLogger;
 
-import org.slf4j.Logger;
+import java.util.concurrent.TimeUnit;
 
-import name.jervyshi.nacos.infra.NacosWaiter;
+import org.slf4j.Logger;
 
 /**
  * The type Nacos process.
@@ -30,7 +30,9 @@ import name.jervyshi.nacos.infra.NacosWaiter;
 public class NacosProcess implements AutoCloseable {
 
     /** logger */
-    private static final Logger logger = getLogger(NacosProcess.class);
+    private static final Logger logger               = getLogger(NacosProcess.class);
+
+    private static final int    STOP_TIMEOUT_SECONDS = 30;
 
     private String              host;
 
@@ -55,11 +57,17 @@ public class NacosProcess implements AutoCloseable {
     public void close() throws Exception {
         logger.info("Stopping nacos server");
         process.destroy();
-        if (new NacosWaiter(host, nacosPorts.getServerPort()).avoidUntilNacosServerStopped()) {
-            logger.info("Stopped nacos server");
-        } else {
-            logger.warn("Can not stop nacos server");
+        try {
+            // the server port is closed first, other ports are only released when the process exits
+            if (!process.waitFor(STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warn("Nacos server does not stop in {} seconds, kill it", STOP_TIMEOUT_SECONDS);
+                process.destroyForcibly().waitFor();
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            throw e;
         }
+        logger.info("Stopped nacos server");
     }
 
     /**

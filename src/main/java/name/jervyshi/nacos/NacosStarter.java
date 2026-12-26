@@ -102,6 +102,12 @@ public class NacosStarter {
         this.downloadPath = downloadPath;
         this.host = host;
         this.v3 = isV3(nacosVersion);
+        if (v3 && nacosPorts.isConsolePortConflicted()) {
+            throw new NacosEmbeddedException(String.format(
+                "console port %d conflicts with server port %d, nacos also uses the ports server port "
+                    + "- 1000, + 1000 and + 1001", nacosPorts.getConsolePort(),
+                nacosPorts.getServerPort()));
+        }
         // the console is served on the server port before 3.x
         this.nacosPorts = v3 ? nacosPorts : new NacosPorts(nacosPorts.getServerPort(),
             nacosPorts.getServerPort());

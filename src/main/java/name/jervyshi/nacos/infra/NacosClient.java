@@ -17,11 +17,18 @@
 package name.jervyshi.nacos.infra;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
+import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONException;
+import com.alibaba.fastjson.JSONObject;
 
 /**
  * The type Nacos client.
@@ -33,6 +40,8 @@ public class NacosClient {
     /** logger */
     private static final Logger logger = LoggerFactory.getLogger(NacosClient.class);
 
+    private boolean             v3;
+
     private String[]            healthUrls;
 
     /**
@@ -42,10 +51,11 @@ public class NacosClient {
      * @param port the port
      */
     public NacosClient(String host, int port) {
-        this(String.format("http://%s:%d/nacos/actuator/health", host, port));
+        this(false, String.format("http://%s:%d/nacos/actuator/health", host, port));
     }
 
-    private NacosClient(String... healthUrls) {
+    private NacosClient(boolean v3, String... healthUrls) {
+        this.v3 = v3;
         this.healthUrls = healthUrls;
     }
 
@@ -59,7 +69,7 @@ public class NacosClient {
      * @return the nacos client
      */
     public static NacosClient forV3(String host, int serverPort, int consolePort) {
-        return new NacosClient(String.format("http://%s:%d/nacos/v3/admin/core/state/readiness",
+        return new NacosClient(true, String.format("http://%s:%d/nacos/v3/admin/core/state/readiness",
             host, serverPort), String.format("http://%s:%d/v3/console/health/readiness", host,
             consolePort));
     }
@@ -85,12 +95,18 @@ public class NacosClient {
             urlConnection.setConnectTimeout(1000);
             urlConnection.setReadTimeout(1000);
             int status = urlConnection.getResponseCode();
-            if (status == 200) {
-                return true;
-            }
-        } catch (IOException e) {
+            // the readiness endpoints of 3.x may return 200 with an error code in the body
+            return status == 200 && (!v3 || isSuccess(urlConnection));
+        } catch (IOException | JSONException e) {
+            return false;
         }
+    }
 
-        return false;
+    private boolean isSuccess(HttpURLConnection urlConnection) throws IOException {
+        try (InputStream inputStream = urlConnection.getInputStream()) {
+            JSONObject result = JSON.parseObject(IOUtils.toString(inputStream,
+                StandardCharsets.UTF_8));
+            return result != null && Integer.valueOf(0).equals(result.getInteger("code"));
+        }
     }
 }

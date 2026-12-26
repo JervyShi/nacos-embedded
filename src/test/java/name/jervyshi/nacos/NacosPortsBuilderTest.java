@@ -17,17 +17,26 @@
 package name.jervyshi.nacos;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.net.ServerSocket;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import name.jervyshi.nacos.exception.NacosEmbeddedException;
 
 /**
  * Tests the ports selection.
  */
 public class NacosPortsBuilderTest {
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
 
     @Test
     public void randomPortsDoNotConflict() throws Exception {
@@ -53,5 +62,34 @@ public class NacosPortsBuilderTest {
             .withConsolePort(8080).build();
         assertEquals(8848, ports.getServerPort());
         assertEquals(8080, ports.getConsolePort());
+    }
+
+    @Test
+    public void randomServerPortAvoidsConsolePort() {
+        // conflicts with 4 of the 20000 candidates without the check
+        for (int i = 0; i < 20000; i++) {
+            assertFalse(NacosPortsBuilder.nacosPorts().withConsolePort(18080).build()
+                .isConsolePortConflicted());
+        }
+    }
+
+    @Test
+    public void rejectConflictedPortsForV3() {
+        for (int consolePort : new int[] { 7848, 8848, 9848, 9849 }) {
+            try {
+                builder("3.3.1", consolePort).build();
+                fail("console port " + consolePort + " should be rejected");
+            } catch (NacosEmbeddedException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("conflicts with server port 8848"));
+            }
+            // the console port is not used before 3.x
+            builder("2.2.1", consolePort).build();
+        }
+    }
+
+    private NacosStarterBuilder builder(String version, int consolePort) {
+        return NacosStarterBuilder.nacosStarter().withNacosVersion(version)
+            .withDownloadPath(folder.getRoot().toPath()).withServerPort(8848)
+            .withConsolePort(consolePort);
     }
 }

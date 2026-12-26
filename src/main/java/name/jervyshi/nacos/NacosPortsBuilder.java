@@ -25,12 +25,9 @@ import name.jervyshi.nacos.infra.Ports;
  */
 public class NacosPortsBuilder {
 
-    /** offsets of the raft port and the two grpc ports, which nacos derives from the server port */
-    private static final int[] DERIVED_PORT_OFFSETS = { -1000, 1000, 1001 };
+    private int serverPort;
 
-    private int                serverPort;
-
-    private int                consolePort;
+    private int consolePort;
 
     /**
      * Nacos ports nacos ports builder.
@@ -69,27 +66,12 @@ public class NacosPortsBuilder {
      * @return the nacos ports
      */
     public NacosPorts build() {
-        int server = this.serverPort > 0 ? this.serverPort : Ports
-            .nextAvailable(DERIVED_PORT_OFFSETS);
-        if (this.consolePort > 0) {
-            return new NacosPorts(server, this.consolePort);
-        }
-        int console = Ports.nextAvailable();
-        while (isUsedByServer(console, server)) {
-            console = Ports.nextAvailable();
-        }
-        return new NacosPorts(server, console);
-    }
-
-    private static boolean isUsedByServer(int port, int serverPort) {
-        if (port == serverPort) {
-            return true;
-        }
-        for (int offset : DERIVED_PORT_OFFSETS) {
-            if (port == serverPort + offset) {
-                return true;
-            }
-        }
-        return false;
+        NacosPorts ports;
+        do {
+            ports = new NacosPorts(this.serverPort > 0 ? this.serverPort
+                : Ports.nextAvailable(NacosPorts.DERIVED_PORT_OFFSETS),
+                this.consolePort > 0 ? this.consolePort : Ports.nextAvailable());
+        } while (ports.isConsolePortConflicted() && (this.serverPort <= 0 || this.consolePort <= 0));
+        return ports;
     }
 }

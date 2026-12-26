@@ -58,6 +58,8 @@ public class IntegrationTest {
 
 `withNacosVersion("latest")` resolves the latest release from GitHub, which is Nacos 3.x at the moment.
 
+The server listens on all network interfaces and does not require credentials, so only use it in a trusted network. `withHost` is the address used to connect to the server, not the address it listens on.
+
 ### Nacos 3.x
 
 The Nacos 3.x server requires JDK 17+. Tests running on an older JDK can start it with another Java:
