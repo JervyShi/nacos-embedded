@@ -41,11 +41,18 @@ public class NacosStarterTest {
     @Parameters
     public static Collection<Object[]> data() {
         return Arrays
-            .asList(new Object[][] { { "0.8.0" }, { "0.9.0" }, { "1.0.0-RC2" }, { "latest" } });
+            .asList(new Object[][] { { "0.8.0", null }, { "0.9.0", null }, { "1.0.0-RC2", null },
+                    { "2.2.1", "SecretKey012345678901234567890123456789012345678901234567890123456789" },
+                    { null, null } });
     }
 
-    @Parameter
+    /** null means default version */
+    @Parameter(0)
     public String version;
+
+    /** null means random generated key */
+    @Parameter(1)
+    public String tokenSecretKey;
 
     /**
      * Start.
@@ -54,7 +61,7 @@ public class NacosStarterTest {
     public void start() throws Exception {
         NacosStarter nacosStarter = NacosStarterBuilder.nacosStarter()
             .withNacosVersion(version)
-            .withNacosTokenSecretKey("SecretKey012345678901234567890123456789012345678901234567890123456789")
+            .withNacosTokenSecretKey(tokenSecretKey)
             .build();
         NacosProcess process = nacosStarter.start();
 

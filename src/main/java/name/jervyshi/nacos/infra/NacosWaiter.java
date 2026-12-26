@@ -20,9 +20,6 @@ import java.io.IOException;
 import java.net.Socket;
 import java.util.concurrent.TimeUnit;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import name.jervyshi.nacos.exception.NacosEmbeddedException;
 
 /**
@@ -32,19 +29,15 @@ import name.jervyshi.nacos.exception.NacosEmbeddedException;
  */
 public class NacosWaiter {
 
-    /** logger */
-    private static final Logger logger                       = LoggerFactory
-                                                                 .getLogger(NacosWaiter.class);
+    private static final int DEFAULT_WAIT_TIME_IN_SECONDS = 30;
 
-    private static final int    DEFAULT_WAIT_TIME_IN_SECONDS = 30;
+    private NacosClient      nacosClient;
 
-    private NacosClient         nacosClient;
+    private String           host;
 
-    private String              host;
+    private int              port;
 
-    private int                 port;
-
-    private long                timeoutMillis;
+    private long             timeoutMillis;
 
     public NacosWaiter(String host, int port) {
         this(host, port, DEFAULT_WAIT_TIME_IN_SECONDS);
@@ -58,15 +51,29 @@ public class NacosWaiter {
     }
 
     public void avoidUntilNacosServerStarted() {
+        avoidUntilNacosServerStarted(null);
+    }
+
+    /**
+     * Wait until nacos server started, fail immediately once the server process exited.
+     *
+     * @param process the nacos server process, null to skip the process check
+     */
+    public void avoidUntilNacosServerStarted(Process process) {
         long startTime = System.currentTimeMillis();
 
         boolean healthy;
 
         while (!(healthy = nacosClient.isHealthy()) && !isTimedOut(startTime)) {
+            if (process != null && !process.isAlive()) {
+                throw new NacosEmbeddedException(String.format(
+                    "Nacos server process exited unexpectedly with code %d", process.exitValue()));
+            }
             try {
                 Thread.sleep(100L);
             } catch (InterruptedException e) {
-                logger.error("avoid sleep error", e);
+                Thread.currentThread().interrupt();
+                throw new NacosEmbeddedException("Interrupted while waiting for nacos server", e);
             }
         }
 

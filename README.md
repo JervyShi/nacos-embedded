@@ -41,3 +41,17 @@ public class IntegrationTest {
     /* tests with nacos client */
 }
 ```
+
+`start()` throws `NacosEmbeddedException` when the server can not be started. The message contains the last output of the server.
+
+### Options
+
+| Method | Default |
+|---|---|
+| `withNacosVersion` | `2.2.1` |
+| `withServerPort` | random available port |
+| `withHost` | `127.0.0.1` |
+| `withDownloadPath` | `nacos-embedded-<version>` in the system temp directory |
+| `withNacosTokenSecretKey` | random generated key |
+
+`withNacosVersion("latest")` resolves the latest release from GitHub. Nacos 3.x is not supported yet, so `latest` does not work at the moment.
