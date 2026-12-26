@@ -18,15 +18,14 @@ package name.jervyshi.nacos;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +33,7 @@ import name.jervyshi.nacos.exception.NacosEmbeddedException;
 import name.jervyshi.nacos.infra.NacosBinaryDownloader;
 import name.jervyshi.nacos.infra.NacosWaiter;
 import name.jervyshi.nacos.infra.OsResolver;
+import name.jervyshi.nacos.infra.ProcessOutputReader;
 import name.jervyshi.nacos.infra.ZipUtil;
 
 /**
@@ -47,7 +47,11 @@ public class NacosStarter {
     /**
      * logger
      */
-    private static final Logger logger = LoggerFactory.getLogger(NacosStarter.class);
+    private static final Logger logger                        = LoggerFactory.getLogger(NacosStarter.class);
+
+    private static final int    DEFAULT_START_TIMEOUT_SECONDS = 30;
+
+    private static final int    DESTROY_TIMEOUT_SECONDS       = 5;
 
     private String              nacosVersion;
 
@@ -57,13 +61,13 @@ public class NacosStarter {
 
     private AtomicBoolean       started;
 
-    private NacosProcess        nacosProcess;
-
     private String              host;
 
     private NacosPorts          nacosPorts;
 
     private String              nacosTokenSecretKey;
+
+    private int                 startTimeoutSeconds;
 
     /**
      * Instantiates a new Nacos starter.
@@ -72,11 +76,18 @@ public class NacosStarter {
      * @param downloadPath the download path
      */
     NacosStarter(String nacosVersion, Path downloadPath, String host, NacosPorts nacosPorts, String nacosTokenSecretKey) {
+        this(nacosVersion, downloadPath, host, nacosPorts, nacosTokenSecretKey, DEFAULT_START_TIMEOUT_SECONDS);
+    }
+
+    NacosStarter(String nacosVersion, Path downloadPath, String host, NacosPorts nacosPorts,
+                 String nacosTokenSecretKey,
+                 int startTimeoutSeconds) {
         this.nacosVersion = nacosVersion;
         this.downloadPath = downloadPath;
         this.host = host;
         this.nacosPorts = nacosPorts;
         this.nacosTokenSecretKey = nacosTokenSecretKey;
+        this.startTimeoutSeconds = startTimeoutSeconds;
         this.started = new AtomicBoolean(false);
     }
 
@@ -84,67 +95,99 @@ public class NacosStarter {
      * Start nacos process.
      *
      * @return the nacos process
+     * @throws NacosEmbeddedException if nacos server can not be started, the process is destroyed in this case
      */
     public NacosProcess start() {
-        Process innerProcess = null;
-        try {
-            logger.info("Start new nacos process.");
-            checkInitialState();
-
-            if (started.compareAndSet(false, true)) {
-                nacosHomePath = Paths.get(downloadPath.toAbsolutePath().toString(),
-                        String.valueOf(nacosPorts.getServerPort()), "nacos");
-                if (!isBinaryDownloaded()) {
-                    downloadAndUnpackBinary();
-                }
-
-                int serverPort = nacosPorts.getServerPort();
-
-                List<String> command = new ArrayList<>();
-                if (isWindows()) {
-                    command.add(Paths.get(System.getenv("JAVA_HOME"), "bin", "java.exe")
-                            .toAbsolutePath().toString());
-                } else {
-                    command.add(Paths.get(System.getenv("JAVA_HOME"), "bin", "java")
-                            .toAbsolutePath().toString());
-                }
-                command.add("-Dnacos.standalone=true");
-                command.add("-Dnacos.core.auth.plugin.nacos.token.secret.key=" + nacosTokenSecretKey);
-                command.add("-Dnacos.home=" + nacosHomePath.toAbsolutePath().toString());
-                command.add("-Dserver.port=" + serverPort);
-                command.add("-jar");
-                command.add(getAbsolutePath("target", "nacos-server.jar"));
-                command.add(
-                        "--spring.config.location=classpath:/,optional:classpath:/config/,optional:file:./,optional:file:./config/,optional:file:"
-                                + getAbsolutePath("conf") + File.separator);
-                command.add("--logging.config=" + getAbsolutePath("conf", "nacos-logback.xml"));
-
-                innerProcess = new ProcessBuilder().directory(nacosHomePath.toFile())
-                        .command(command).inheritIO().redirectOutput(Redirect.PIPE).start();
-
-                nacosProcess = new NacosProcess(host, nacosPorts, innerProcess);
-
-                logger.info("Starting nacos server on port: {}", serverPort);
-                new NacosWaiter(host, serverPort).avoidUntilNacosServerStarted();
-                logger.info("Nacos server started");
-            }
-        } catch (NacosEmbeddedException e) {
-            // Log standard output and error stream
-            try {
-                List<String> outputLines = IOUtils.readLines(innerProcess.getInputStream(), "UTF-8");
-                outputLines.forEach(System.err::println);
-                List<String> errorLines = IOUtils.readLines(innerProcess.getErrorStream(), "UTF-8");
-                errorLines.forEach(System.err::println);
-            } catch (IOException ex) {
-                throw new RuntimeException(ex);
-            }
-        } catch (IOException e) {
-            logger.error("fail to start nacos process, nacosVersion: {}, downloadPath:{}",
-                    nacosVersion, downloadPath, e);
-            // Print error stream if there is any.
-            throw new NacosEmbeddedException("fail to start nacos process");
+        logger.info("Start new nacos process.");
+        if (!started.compareAndSet(false, true)) {
+            throw new NacosEmbeddedException(
+                "This Nacos Starter already started nacos server. Create new Nacos Server Instance");
         }
-        return nacosProcess;
+
+        Process process = null;
+        ProcessOutputReader outputReader = null;
+        try {
+            int serverPort = nacosPorts.getServerPort();
+            nacosHomePath = Paths.get(downloadPath.toAbsolutePath().toString(),
+                String.valueOf(serverPort), "nacos");
+            if (!isBinaryDownloaded()) {
+                downloadAndUnpackBinary();
+            }
+
+            logger.info("Starting nacos server on port: {}", serverPort);
+            process = new ProcessBuilder(buildCommand(serverPort))
+                .directory(nacosHomePath.toFile()).redirectErrorStream(true).start();
+            outputReader = new ProcessOutputReader(process.getInputStream());
+            outputReader.start();
+
+            new NacosWaiter(host, serverPort, startTimeoutSeconds)
+                .avoidUntilNacosServerStarted(process);
+            logger.info("Nacos server started");
+            return new NacosProcess(host, nacosPorts, process);
+        } catch (IOException | RuntimeException e) {
+            destroy(process, outputReader);
+            started.set(false);
+            throw new NacosEmbeddedException(buildFailureMessage(e, outputReader), e);
+        }
+    }
+
+    private List<String> buildCommand(int serverPort) {
+        List<String> command = new ArrayList<>();
+        command.add(getJavaExecutable());
+        command.add("-Dnacos.standalone=true");
+        command.add("-Dnacos.core.auth.plugin.nacos.token.secret.key=" + nacosTokenSecretKey);
+        command.add("-Dnacos.home=" + nacosHomePath.toAbsolutePath().toString());
+        command.add("-Dserver.port=" + serverPort);
+        command.add("-jar");
+        command.add(getAbsolutePath("target", "nacos-server.jar"));
+        command
+            .add("--spring.config.location=classpath:/,optional:classpath:/config/,optional:file:./,optional:file:./config/,optional:file:"
+                 + getAbsolutePath("conf") + File.separator);
+        command.add("--logging.config=" + getAbsolutePath("conf", "nacos-logback.xml"));
+        return command;
+    }
+
+    private String getJavaExecutable() {
+        String javaHome = System.getenv("JAVA_HOME");
+        if (javaHome == null || javaHome.isEmpty()) {
+            javaHome = System.getProperty("java.home");
+        }
+        return Paths.get(javaHome, "bin", isWindows() ? "java.exe" : "java").toAbsolutePath()
+            .toString();
+    }
+
+    private void destroy(Process process, ProcessOutputReader outputReader) {
+        if (process == null) {
+            return;
+        }
+        try {
+            // destroy also closes the output stream, so skip it for an exited process to keep unread output
+            if (process.isAlive()) {
+                process.destroy();
+                if (!process.waitFor(DESTROY_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                }
+            }
+            if (outputReader != null) {
+                // make sure the last output is collected
+                outputReader.join(TimeUnit.SECONDS.toMillis(1));
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private String buildFailureMessage(Exception cause, ProcessOutputReader outputReader) {
+        String message = String.format(
+            "fail to start nacos process, nacosVersion: %s, downloadPath: %s, reason: %s",
+            nacosVersion, downloadPath, cause.getMessage());
+        String output = outputReader == null ? "" : outputReader.getLastLines();
+        if (output.isEmpty()) {
+            return message;
+        }
+        return message + System.lineSeparator() + "Last output of nacos server:"
+            + System.lineSeparator() + output;
     }
 
     private void downloadAndUnpackBinary() throws IOException {
@@ -179,13 +222,6 @@ public class NacosStarter {
         Path path = Paths.get(nacosHomePath.toAbsolutePath().toString(), "target",
             "nacos-server.jar");
         return path.toFile();
-    }
-
-    private void checkInitialState() {
-        if (started.get()) {
-            throw new NacosEmbeddedException(
-                "This Nacos Starter already started nacos server. Create new Nacos Server Instance");
-        }
     }
 
     private String getAbsolutePath(String... item) {
