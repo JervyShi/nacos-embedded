@@ -17,11 +17,14 @@
 package name.jervyshi.nacos.infra;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,13 +57,38 @@ public class NacosBinaryDownloader {
     public static File getNacosBinaryArchive(String version, Path filePath) {
         try {
             URL url = new URL(String.format(NACOS_BINARY_URL, version, version));
-            InputStream inputStream = url.openStream();
-            Files.copy(inputStream, filePath, StandardCopyOption.REPLACE_EXISTING);
+            download(url, filePath);
             return filePath.toFile();
         } catch (Exception e) {
             logger.error("get nacos binary archive failed, version: {}, filePath: {}", version,
                 filePath, e);
             throw new NacosEmbeddedException("get nacos binary archive failed", e);
+        }
+    }
+
+    /**
+     * Downloads to a temporary file first, so that an incomplete archive is never visible to other processes
+     * or left behind by an interrupted download.
+     */
+    static void download(URL url, Path filePath) throws IOException {
+        Path tempPath = filePath.resolveSibling(filePath.getFileName() + "." + UUID.randomUUID()
+                                                + ".tmp");
+        try {
+            URLConnection connection = url.openConnection();
+            long expected = connection.getContentLengthLong();
+            long actual;
+            try (InputStream inputStream = connection.getInputStream()) {
+                actual = Files.copy(inputStream, tempPath);
+            }
+            // a broken connection may look like a normal end of the stream
+            if (expected >= 0 && expected != actual) {
+                throw new IOException(String.format(
+                    "incomplete download of %s, expected %d bytes but got %d", url, expected, actual));
+            }
+            Files.move(tempPath, filePath, StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tempPath);
         }
     }
 }

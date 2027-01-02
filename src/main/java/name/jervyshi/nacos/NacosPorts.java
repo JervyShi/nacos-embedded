@@ -23,15 +23,22 @@ package name.jervyshi.nacos;
  */
 public class NacosPorts {
 
-    private int serverPort;
+    /** offsets of the raft port and the two grpc ports, which nacos derives from the server port */
+    static final int[] DERIVED_PORT_OFFSETS = { -1000, 1000, 1001 };
+
+    private int        serverPort;
+
+    private int        consolePort;
 
     /**
      * Instantiates a new Nacos ports.
      *
      * @param serverPort the server port
+     * @param consolePort the console port
      */
-    NacosPorts(int serverPort) {
+    NacosPorts(int serverPort, int consolePort) {
         this.serverPort = serverPort;
+        this.consolePort = consolePort;
     }
 
     /**
@@ -41,6 +48,28 @@ public class NacosPorts {
      */
     public int getServerPort() {
         return serverPort;
+    }
+
+    /**
+     * Getter method for property <tt>consolePort</tt>.
+     *
+     * @return property value of consolePort
+     */
+    public int getConsolePort() {
+        return consolePort;
+    }
+
+    /**
+     * Whether the console port is the server port or one of the ports derived from it.
+     *
+     * @return true if the server and the console can not listen at the same time
+     */
+    boolean isConsolePortConflicted() {
+        boolean conflicted = consolePort == serverPort;
+        for (int offset : DERIVED_PORT_OFFSETS) {
+            conflicted = conflicted || consolePort == serverPort + offset;
+        }
+        return conflicted;
     }
 
 }

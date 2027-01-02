@@ -27,6 +27,8 @@ public class NacosPortsBuilder {
 
     private int serverPort;
 
+    private int consolePort;
+
     /**
      * Nacos ports nacos ports builder.
      *
@@ -48,15 +50,28 @@ public class NacosPortsBuilder {
     }
 
     /**
+     * With console port nacos ports builder.
+     *
+     * @param consolePort the console port
+     * @return the nacos ports builder
+     */
+    public NacosPortsBuilder withConsolePort(int consolePort) {
+        this.consolePort = consolePort;
+        return this;
+    }
+
+    /**
      * Build nacos ports.
      *
      * @return the nacos ports
      */
     public NacosPorts build() {
-        return new NacosPorts(randomIfNotSet(this.serverPort));
-    }
-
-    private static int randomIfNotSet(int port) {
-        return port > 0 ? port : Ports.nextAvailable();
+        NacosPorts ports;
+        do {
+            ports = new NacosPorts(this.serverPort > 0 ? this.serverPort
+                : Ports.nextAvailable(NacosPorts.DERIVED_PORT_OFFSETS),
+                this.consolePort > 0 ? this.consolePort : Ports.nextAvailable());
+        } while (ports.isConsolePortConflicted() && (this.serverPort <= 0 || this.consolePort <= 0));
+        return ports;
     }
 }

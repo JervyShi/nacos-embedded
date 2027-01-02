@@ -16,10 +16,14 @@
  */
 package name.jervyshi.nacos.infra;
 
+import java.io.IOException;
 import java.net.ServerSocket;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import name.jervyshi.nacos.exception.NacosEmbeddedException;
 
 /**
  * The type Ports.
@@ -29,7 +33,14 @@ import org.slf4j.LoggerFactory;
 public class Ports {
 
     /** logger */
-    private static final Logger logger = LoggerFactory.getLogger(Ports.class);
+    private static final Logger logger       = LoggerFactory.getLogger(Ports.class);
+
+    /** below the ephemeral port range of the operating systems, so that outgoing connections do not take them */
+    private static final int    MIN_PORT     = 11000;
+
+    private static final int    MAX_PORT     = 31000;
+
+    private static final int    MAX_ATTEMPTS = 100;
 
     /**
      * Next available int.
@@ -43,5 +54,34 @@ public class Ports {
             logger.error("get available port error", e);
         }
         return -1;
+    }
+
+    /**
+     * Next available port whose derived ports are available too. The port is chosen randomly instead of by the
+     * operating system, because macOS assigns ports sequentially and may keep returning unusable ones.
+     *
+     * @param offsets the offsets of the derived ports, between -1001 and 1001
+     * @return the port
+     */
+    public static int nextAvailable(int... offsets) {
+        for (int i = 0; i < MAX_ATTEMPTS; i++) {
+            int port = ThreadLocalRandom.current().nextInt(MIN_PORT, MAX_PORT);
+            boolean available = isAvailable(port);
+            for (int offset : offsets) {
+                available = available && isAvailable(port + offset);
+            }
+            if (available) {
+                return port;
+            }
+        }
+        throw new NacosEmbeddedException("can not find an available port");
+    }
+
+    private static boolean isAvailable(int port) {
+        try (ServerSocket ignored = new ServerSocket(port)) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 }
